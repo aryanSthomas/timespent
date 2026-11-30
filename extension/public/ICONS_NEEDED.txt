@@ -1,0 +1,16 @@
+ICONS NEEDED
+============
+
+Please provide the following PNG icon files in this directory:
+
+  icon-16.png   — 16×16 px   (toolbar / favicon size)
+  icon-48.png   — 48×48 px   (extensions management page)
+  icon-128.png  — 128×128 px (Chrome Web Store / Add-ons listing)
+
+Design notes:
+  • Use the TimeSpent brand colours (suggested: deep blue #1E3A5F + accent teal #00BFA5).
+  • A simple clock / hourglass motif works well at small sizes.
+  • Export as PNG-24 with transparency.
+
+These files are referenced in wxt.config.ts under manifest.icons and manifest.action.default_icon.
+The build will succeed without them but the extension will show a blank icon until they are added.
