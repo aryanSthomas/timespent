@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // utils/types.ts
 // Shared TypeScript types for the TimeSpent extension.
 

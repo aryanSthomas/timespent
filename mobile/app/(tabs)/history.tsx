@@ -197,7 +197,7 @@ export default function HistoryScreen() {
           refreshControl={
             <RefreshControl
               refreshing={isFetching && !isLoading}
-              onRefresh={refetch}
+              onRefresh={() => { void refetch(); }}
               tintColor={theme.primary}
               colors={[theme.primary]}
             />

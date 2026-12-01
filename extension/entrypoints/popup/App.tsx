@@ -1,14 +1,14 @@
 // entrypoints/popup/App.tsx
 // Popup UI — Today's time stats, top domains, live ticker, sync status.
 
-import React, {
+import {
   useState,
   useEffect,
   useCallback,
   useRef,
 } from 'react';
 import browser from 'webextension-polyfill';
-import { getTodayStats, DomainStat, getSettings } from '../../utils/storage';
+import { getTodayStats, DomainStat } from '../../utils/storage';
 import { getSyncStatus, SyncStatus } from '../../utils/sync';
 import type { ActiveSession } from '../../utils/types';
 

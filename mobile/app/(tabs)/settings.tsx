@@ -283,7 +283,7 @@ export default function SettingsScreen() {
                 autoCorrect={false}
                 keyboardType="url"
                 placeholderTextColor={theme.textMuted}
-                placeholder="http://localhost:8000"
+                placeholder="https://timespent-api.onrender.com"
                 editable={!savingUrl}
               />
               <View style={styles.urlButtons}>

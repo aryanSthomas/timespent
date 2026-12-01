@@ -36,6 +36,18 @@ export async function getSettings(): Promise<ExtensionSettings> {
   );
   const merged: ExtensionSettings = { ...DEFAULT_SETTINGS, ...stored };
 
+  // Migrate stale localhost apiBase if built with a public default URL.
+  if (
+    stored.apiBase &&
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(stored.apiBase) &&
+    !/localhost|127\.0\.0\.1/i.test(DEFAULT_SETTINGS.apiBase)
+  ) {
+    merged.apiBase = DEFAULT_SETTINGS.apiBase;
+    await set(STORAGE_KEYS.SETTINGS, merged);
+    await setSyncRetryCount(0);
+    await setSyncNextAttempt(0);
+  }
+
   // Ensure a stable deviceId exists.
   if (!merged.deviceId) {
     merged.deviceId = uuidv4();

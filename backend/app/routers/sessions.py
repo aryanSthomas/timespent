@@ -35,11 +35,11 @@ async def sync_sessions(
     Returns count of inserted and updated records.
     """
     now_utc = datetime.now(tz=timezone.utc)
-    inserted = 0
-    updated = 0
-
+    # Deduplicate within the batch by (started_at, domain) so a single
+    # PostgreSQL ON CONFLICT DO UPDATE statement never touches the same row twice.
+    deduped: dict[tuple[datetime, str], dict] = {}
     for sess in body.sessions:
-        values = {
+        deduped[(sess.started_at, sess.domain)] = {
             "user_id": current_user.id,
             "domain": sess.domain,
             "url": sess.url,
@@ -50,38 +50,27 @@ async def sync_sessions(
             "synced_at": now_utc,
         }
 
-        stmt = (
-            pg_insert(Session)
-            .values(**values)
-            .on_conflict_do_update(
-                constraint="uq_session_user_start_domain",
-                set_={
-                    "url": sess.url,
-                    "duration_seconds": sess.duration_seconds,
-                    "ended_at": sess.ended_at,
-                    "synced_at": now_utc,
-                },
-            )
-            .returning(Session.id)
+    rows = list(deduped.values())
+    chunk_size = 200
+    touched = 0
+    for i in range(0, len(rows), chunk_size):
+        chunk = rows[i : i + chunk_size]
+        stmt = pg_insert(Session).values(chunk)
+        stmt = stmt.on_conflict_do_update(
+            constraint="uq_session_user_start_domain",
+            set_={
+                "url": stmt.excluded.url,
+                "duration_seconds": stmt.excluded.duration_seconds,
+                "ended_at": stmt.excluded.ended_at,
+                "synced_at": stmt.excluded.synced_at,
+            },
         )
-
-        result = await db.execute(stmt)
-        row = result.fetchone()
-
-        # PostgreSQL returns the row; we detect insert vs update via xmax
-        # (xmax == 0 means inserted, >0 means updated).
-        # We use a simpler heuristic: check if duration changed.
-        # For now we just count total and approximate.
-        if row:
-            inserted += 1  # treat all as inserted for simplicity; refine with xmax if needed
+        await db.execute(stmt)
+        touched += len(chunk)
 
     await db.commit()
 
-    # More precise insert/update tracking using xmax system column
-    # Re-query to separate new vs updated is complex with asyncpg upsert;
-    # for MVP we report total touched rows.
-    total = len(body.sessions)
-    return SyncResponse(inserted=inserted, updated=0, total=total)
+    return SyncResponse(inserted=touched, updated=0, total=len(body.sessions))
 
 
 # ---------------------------------------------------------------------------

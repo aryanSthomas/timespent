@@ -90,18 +90,26 @@ async def _build_or_fetch_summary(
                 generated_at=existing.generated_at,
             )
 
-    # Build AI summary
+    # Build compact per-domain summary so long session lists don't bloat the AI prompt
     from app.services.ai_summary import generate_summary
+
+    domain_sessions: dict[str, list[Session]] = {}
+    for s in sessions:
+        domain_sessions.setdefault(s.domain, []).append(s)
 
     sessions_data = [
         {
-            "domain": s.domain,
-            "url": s.url,
-            "duration_seconds": s.duration_seconds,
-            "started_at": s.started_at.isoformat(),
-            "ended_at": s.ended_at.isoformat() if s.ended_at else None,
+            "domain": domain,
+            "total_seconds": sum(x.duration_seconds for x in items),
+            "session_count": len(items),
+            "first_seen": min(x.started_at for x in items).isoformat(),
+            "last_seen": max((x.ended_at or x.started_at) for x in items).isoformat(),
         }
-        for s in sessions
+        for domain, items in sorted(
+            domain_sessions.items(),
+            key=lambda kv: sum(x.duration_seconds for x in kv[1]),
+            reverse=True,
+        )
     ]
 
     ai_text = await generate_summary(date_str=str(target_date), sessions=sessions_data)

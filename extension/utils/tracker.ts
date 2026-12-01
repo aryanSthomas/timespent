@@ -56,6 +56,12 @@ export async function handleTabActivated(
   url: string,
   tabId: number,
 ): Promise<void> {
+  const existing = await getActiveSession();
+  // Avoid splitting/discarding <2s chunks if the same tab & URL is already active.
+  if (existing && existing.tabId === tabId && existing.url === url) {
+    return;
+  }
+
   // First, end whatever was running before.
   await endActiveSession();
 
@@ -117,22 +123,80 @@ export async function endActiveSession(): Promise<SessionEntry | null> {
   return entry;
 }
 
+/**
+ * Flush elapsed time for a long-running active session without stopping it.
+ * Used right before periodic sync so long sessions (e.g. watching video)
+ * appear on the backend & mobile app in near real-time and survive browser restarts.
+ */
+export async function checkpointActiveSession(): Promise<SessionEntry | null> {
+  const active = await getActiveSession();
+  if (!active) return null;
+
+  const now = new Date();
+  const startedAt = new Date(active.startedAt);
+  const durationSeconds = Math.round(
+    (now.getTime() - startedAt.getTime()) / 1000,
+  );
+
+  // Only checkpoint once at least 15 seconds have elapsed.
+  if (durationSeconds < 15) return null;
+
+  const settings = await getSettings();
+  const entry: SessionEntry = {
+    id: uuidv4(),
+    domain: active.domain,
+    url: active.url,
+    durationSeconds,
+    startedAt: active.startedAt,
+    endedAt: now.toISOString(),
+    deviceId: settings.deviceId,
+    synced: false,
+  };
+
+  await appendSession(entry);
+  await setActiveSession({
+    ...active,
+    startedAt: now.toISOString(),
+  });
+
+  console.debug('[TimeSpent] session checkpointed', entry);
+  return entry;
+}
+
 // ---------------------------------------------------------------------------
 // Idle detection
 // ---------------------------------------------------------------------------
 
 /** Threshold (in seconds) of system idle before we pause tracking. */
-const IDLE_THRESHOLD_SECONDS = 60;
+const IDLE_THRESHOLD_SECONDS = 180;
 
 /**
  * Query whether the system is currently idle/locked.
- * Pauses active tracking if so.
+ * Pauses active tracking if locked, or if idle AND the active tab is not playing audio/video.
  */
 export async function checkIdleAndPause(): Promise<void> {
   try {
     const state = await browser.idle.queryState(IDLE_THRESHOLD_SECONDS);
-    if (state === 'idle' || state === 'locked') {
-      console.debug('[TimeSpent] system idle/locked — ending active session');
+    if (state === 'locked') {
+      console.debug('[TimeSpent] system locked — ending active session');
+      await endActiveSession();
+      return;
+    }
+
+    if (state === 'idle') {
+      const active = await getActiveSession();
+      if (active) {
+        try {
+          const tab = await browser.tabs.get(active.tabId);
+          if (tab.audible) {
+            console.debug('[TimeSpent] tab is audible — keeping active session while watching/listening');
+            return;
+          }
+        } catch {
+          // Tab no longer exists.
+        }
+      }
+      console.debug('[TimeSpent] system idle — ending active session');
       await endActiveSession();
     }
   } catch (err) {

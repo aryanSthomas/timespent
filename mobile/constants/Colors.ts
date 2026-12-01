@@ -52,7 +52,43 @@ export const categoryColors: Record<string, string> = {
   other:         palette.slate400,
 };
 
-export const Colors = {
+export type ColorScheme = 'light' | 'dark';
+
+export interface ThemeColors {
+  background:        string;
+  surface:           string;
+  surfaceElevated:   string;
+  border:            string;
+  divider:           string;
+
+  text:              string;
+  textSecondary:     string;
+  textMuted:         string;
+  textInverse:       string;
+
+  primary:           string;
+  primaryLight:      string;
+  primaryDark:       string;
+
+  tabBar:            string;
+  tabBarActive:      string;
+  tabBarInactive:    string;
+
+  card:              string;
+  cardBorder:        string;
+
+  success:           string;
+  warning:           string;
+  error:             string;
+  info:              string;
+
+  skeleton:          string;
+  skeletonHighlight: string;
+
+  statusBar:         'light' | 'dark';
+}
+
+export const Colors: Record<ColorScheme, ThemeColors> = {
   light: {
     background:        palette.slate50,
     surface:           palette.white,
@@ -84,7 +120,7 @@ export const Colors = {
     skeleton:          palette.slate200,
     skeletonHighlight: palette.slate100,
 
-    statusBar: 'dark' as const,
+    statusBar: 'dark',
   },
   dark: {
     background:        palette.slate900,
@@ -117,9 +153,6 @@ export const Colors = {
     skeleton:          palette.slate700,
     skeletonHighlight: palette.slate600,
 
-    statusBar: 'light' as const,
+    statusBar: 'light',
   },
-} as const;
-
-export type ColorScheme = 'light' | 'dark';
-export type ThemeColors = typeof Colors.light;
+};

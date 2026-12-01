@@ -12,6 +12,7 @@ import browser from 'webextension-polyfill';
 import {
   handleTabActivated,
   endActiveSession,
+  checkpointActiveSession,
   checkIdleAndPause,
   getTabUrl,
   shouldTrackUrl,
@@ -46,6 +47,12 @@ export default defineBackground(() => {
 
   // A new tab (or window focus change) has become active.
   browser.tabs.onActivated.addListener(async (activeInfo) => {
+    try {
+      const win = await browser.windows.get(activeInfo.windowId);
+      if (!win.focused) return;
+    } catch {
+      return;
+    }
     const url = await getTabUrl(activeInfo.tabId);
     if (!url || !shouldTrackUrl(url)) {
       await endActiveSession();
@@ -59,27 +66,24 @@ export default defineBackground(() => {
     // Only react to fully loaded status changes with a URL update.
     if (changeInfo.status !== 'complete' && !changeInfo.url) return;
 
-    // Check if this is the active tab in its window.
-    const windows = await browser.windows.getAll({ populate: false });
-    for (const win of windows) {
-      if (win.id === undefined) continue;
-      try {
-        const activeTab = await browser.tabs
-          .query({ active: true, windowId: win.id })
-          .then((tabs) => tabs[0]);
+    // Only react if this tab is active in the currently focused window.
+    try {
+      const win = await browser.windows.getLastFocused();
+      if (!win.focused || win.id === undefined || tab.windowId !== win.id) return;
+      const activeTab = await browser.tabs
+        .query({ active: true, windowId: win.id })
+        .then((tabs) => tabs[0]);
 
-        if (activeTab?.id === tabId) {
-          const url = tab.url ?? changeInfo.url;
-          if (!url || !shouldTrackUrl(url)) {
-            await endActiveSession();
-            return;
-          }
-          await handleTabActivated(url, tabId);
+      if (activeTab?.id === tabId) {
+        const url = tab.url ?? changeInfo.url;
+        if (!url || !shouldTrackUrl(url)) {
+          await endActiveSession();
           return;
         }
-      } catch {
-        // Window may have closed between queries.
+        await handleTabActivated(url, tabId);
       }
+    } catch {
+      // Window may have closed.
     }
   });
 
@@ -113,10 +117,36 @@ export default defineBackground(() => {
     }
   });
 
+  // ---- Idle resume --------------------------------------------------------
+  // If tracking was paused due to idle, resume when user becomes active again.
+  try {
+    browser.idle.setDetectionInterval(180);
+    browser.idle.onStateChanged.addListener(async (newState) => {
+      if (newState === 'active') {
+        try {
+          const win = await browser.windows.getLastFocused();
+          if (!win.focused || win.id === undefined) return;
+          const tabs = await browser.tabs.query({ active: true, windowId: win.id });
+          const tab = tabs[0];
+          if (tab?.id !== undefined && tab.url && shouldTrackUrl(tab.url)) {
+            await handleTabActivated(tab.url, tab.id);
+          }
+        } catch {
+          // Ignore focus/tab lookup errors.
+        }
+      } else if (newState === 'locked') {
+        await endActiveSession();
+      }
+    });
+  } catch {
+    // idle.onStateChanged not supported in all environments.
+  }
+
   // ---- Alarms (MV3-compatible periodic tasks) -----------------------------
 
   browser.alarms.onAlarm.addListener(async (alarm) => {
     if (alarm.name === ALARM_SYNC) {
+      await checkpointActiveSession();
       const result = await runSync();
       console.debug('[TimeSpent] sync alarm fired, result:', result);
     } else if (alarm.name === ALARM_IDLE_CHECK) {
@@ -181,6 +211,7 @@ async function handleMessage(message: unknown): Promise<unknown> {
 
   switch (msg.type) {
     case 'FORCE_SYNC': {
+      await checkpointActiveSession();
       const result = await runSync();
       return { result };
     }

@@ -2,7 +2,6 @@
 // Typed API client for TimeSpent backend
 
 import * as SecureStore from 'expo-secure-store';
-import Constants from 'expo-constants';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -12,12 +11,7 @@ export const API_URL_KEY = 'timespent_api_url';
 function resolveDefaultApiUrl(): string {
   const envUrl = process.env.EXPO_PUBLIC_API_BASE;
   if (envUrl) return envUrl.replace(/\/$/, '');
-  const hostUri = Constants.expoConfig?.hostUri;
-  if (hostUri) {
-    const host = hostUri.split(':')[0];
-    if (host) return `http://${host}:8000`;
-  }
-  return 'http://192.168.29.183:8000';
+  return 'https://timespent-api.onrender.com';
 }
 
 export const DEFAULT_API_URL = resolveDefaultApiUrl();
@@ -193,13 +187,13 @@ async function request<T>(
 
 function categorizeDomain(domain: string): string {
   const d = domain.toLowerCase();
-  if (/github|gitlab|stackoverflow|vercel|linear|notion|figma|docs\.google/.test(d)) {
-    return 'work';
+  if (/github|gitlab|stackoverflow|vercel|linear|notion|figma|docs\.google|colab\.research|render\.com|supabase|chatgpt|claude/.test(d)) {
+    return 'productivity';
   }
-  if (/twitter|x\.com|reddit|facebook|instagram|linkedin|threads/.test(d)) {
+  if (/twitter|x\.com|reddit|facebook|instagram|linkedin|threads|discord/.test(d)) {
     return 'social';
   }
-  if (/youtube|netflix|twitch|spotify|hulu|disney/.test(d)) {
+  if (/youtube|netflix|twitch|spotify|hulu|disney|hianime|1tube|crunchyroll|anime/.test(d)) {
     return 'entertainment';
   }
   if (/news|bbc|cnn|nytimes|hackernews|ycombinator|medium|substack/.test(d)) {
@@ -332,8 +326,9 @@ export async function regenerateSummary(date: string): Promise<DailySummary> {
  * Fetch all browsing sessions for a given date (YYYY-MM-DD).
  */
 export async function fetchSessions(date: string): Promise<SessionsResponse> {
-  const dateFrom = `${date}T00:00:00Z`;
-  const dateTo = `${date}T23:59:59Z`;
+  const [y, m, d] = date.split('-').map(Number);
+  const dateFrom = new Date(y, m - 1, d, 0, 0, 0, 0).toISOString();
+  const dateTo = new Date(y, m - 1, d, 23, 59, 59, 999).toISOString();
   const raw = await request<BackendSessionsResponse>(
     `/api/sessions?date_from=${encodeURIComponent(dateFrom)}&date_to=${encodeURIComponent(dateTo)}&limit=500`,
   );
