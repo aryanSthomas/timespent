@@ -25,7 +25,7 @@ const TABS: TabConfig[] = [
   },
   {
     name:        'history',
-    title:       'History',
+    title:       'Calendar',
     icon:        'calendar-outline',
     iconFocused: 'calendar',
   },

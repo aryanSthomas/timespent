@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
@@ -10,7 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models import Session, User
 from app.routers.auth import get_current_user
-from app.schemas import SessionListResponse, SessionOut, SyncRequest, SyncResponse
+from app.schemas import (
+    CalendarDayStat,
+    CalendarMonthResponse,
+    SessionListResponse,
+    SessionOut,
+    SyncRequest,
+    SyncResponse,
+)
 
 router = APIRouter()
 
@@ -120,4 +127,70 @@ async def list_sessions(
     return SessionListResponse(
         sessions=[SessionOut.model_validate(s) for s in sessions],
         total=total,
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/sessions/calendar
+# ---------------------------------------------------------------------------
+@router.get(
+    "/sessions/calendar",
+    response_model=CalendarMonthResponse,
+    summary="Get daily total time spent for every day in a month",
+)
+async def get_calendar_month(
+    month: str = Query(..., pattern=r"^\d{4}-\d{2}$", description="Month in YYYY-MM format"),
+    tz_offset_minutes: int = Query(
+        default=0,
+        ge=-720,
+        le=840,
+        description="Local timezone offset from UTC in minutes (e.g. 330 for IST +05:30)",
+    ),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CalendarMonthResponse:
+    """Return daily total seconds for all days with activity in the given month."""
+    year, mon = map(int, month.split("-"))
+    if mon < 1 or mon > 12:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid month.")
+
+    tz_delta = timedelta(minutes=tz_offset_minutes)
+    local_start = datetime(year, mon, 1, tzinfo=timezone.utc)
+    if mon == 12:
+        local_end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
+    else:
+        local_end = datetime(year, mon + 1, 1, tzinfo=timezone.utc)
+
+    utc_start = local_start - tz_delta
+    utc_end = local_end - tz_delta
+
+    rows = await db.execute(
+        select(Session.started_at, Session.duration_seconds).where(
+            Session.user_id == current_user.id,
+            Session.started_at >= utc_start,
+            Session.started_at < utc_end,
+        )
+    )
+
+    daily_totals: dict[str, int] = {}
+    daily_counts: dict[str, int] = {}
+    for started_at, duration_seconds in rows.all():
+        local_dt = started_at.astimezone(timezone.utc) + tz_delta
+        day_key = local_dt.strftime("%Y-%m-%d")
+        daily_totals[day_key] = daily_totals.get(day_key, 0) + duration_seconds
+        daily_counts[day_key] = daily_counts.get(day_key, 0) + 1
+
+    days = [
+        CalendarDayStat(
+            date=day_key,
+            total_seconds=daily_totals[day_key],
+            session_count=daily_counts[day_key],
+        )
+        for day_key in sorted(daily_totals.keys())
+    ]
+
+    return CalendarMonthResponse(
+        month=month,
+        month_total_seconds=sum(daily_totals.values()),
+        days=days,
     )

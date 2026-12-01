@@ -67,6 +67,18 @@ export interface SessionsResponse {
   sessions: BrowsingSession[];
 }
 
+export interface CalendarDayStat {
+  date:          string; // YYYY-MM-DD
+  total_seconds: number;
+  session_count: number;
+}
+
+export interface CalendarMonthResponse {
+  month:               string; // YYYY-MM
+  month_total_seconds: number;
+  days:                CalendarDayStat[];
+}
+
 export interface ApiError {
   detail: string;
   status: number;
@@ -345,6 +357,16 @@ export async function fetchSessions(date: string): Promise<SessionsResponse> {
       category:   categorizeDomain(s.domain),
     })),
   };
+}
+
+/**
+ * Fetch daily totals for every day in a month (YYYY-MM).
+ */
+export async function fetchCalendar(month: string): Promise<CalendarMonthResponse> {
+  const tzOffsetMinutes = -new Date().getTimezoneOffset();
+  return request<CalendarMonthResponse>(
+    `/api/sessions/calendar?month=${encodeURIComponent(month)}&tz_offset_minutes=${tzOffsetMinutes}`,
+  );
 }
 
 // ─── Notifications ────────────────────────────────────────────────────────────

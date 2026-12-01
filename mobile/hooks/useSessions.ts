@@ -4,8 +4,10 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   fetchSessions,
+  fetchCalendar,
   type BrowsingSession,
   type SessionsResponse,
+  type CalendarMonthResponse,
   type ApiError,
 } from '../services/api';
 import { todayISO } from '../utils/format';
@@ -13,8 +15,9 @@ import { todayISO } from '../utils/format';
 // ─── Query keys ───────────────────────────────────────────────────────────────
 
 export const sessionKeys = {
-  all:    ['sessions'] as const,
-  byDate: (date: string) => ['sessions', date] as const,
+  all:      ['sessions'] as const,
+  byDate:   (date: string) => ['sessions', date] as const,
+  calendar: (month: string) => ['calendar', month] as const,
 };
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -90,4 +93,32 @@ function groupByDomain(sessions: BrowsingSession[]): SessionsByDomain[] {
   }
 
   return Array.from(map.values()).sort((a, b) => b.seconds - a.seconds);
+}
+
+// ─── Calendar hook ────────────────────────────────────────────────────────────
+
+export function useCalendar(month: string) {
+  const query = useQuery<CalendarMonthResponse, ApiError>({
+    queryKey: sessionKeys.calendar(month),
+    queryFn:  () => fetchCalendar(month),
+    staleTime: 30 * 1000,
+    gcTime:    30 * 60 * 1000,
+    retry: (failCount, error) => {
+      if (error.status === 401 || error.status === 404) return false;
+      return failCount < 2;
+    },
+  });
+
+  const dayMap = new Map<string, number>();
+  for (const d of query.data?.days ?? []) {
+    dayMap.set(d.date, d.total_seconds);
+  }
+
+  return {
+    dayMap,
+    monthTotalSeconds: query.data?.month_total_seconds ?? 0,
+    isLoading:         query.isLoading,
+    isFetching:        query.isFetching,
+    refetch:           query.refetch,
+  };
 }

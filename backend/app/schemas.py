@@ -88,6 +88,18 @@ class SessionListResponse(BaseModel):
     total: int
 
 
+class CalendarDayStat(BaseModel):
+    date: str  # YYYY-MM-DD
+    total_seconds: int
+    session_count: int
+
+
+class CalendarMonthResponse(BaseModel):
+    month: str  # YYYY-MM
+    month_total_seconds: int
+    days: list[CalendarDayStat]
+
+
 # ---------------------------------------------------------------------------
 # Summary schemas
 # ---------------------------------------------------------------------------
